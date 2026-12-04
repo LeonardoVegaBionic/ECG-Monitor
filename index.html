@@ -1,0 +1,404 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>ECG Monitor | ESP32</title>
+
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #101722;
+    color: #e8eef7;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    padding: 22px;
+    background: #182433;
+    border-bottom: 1px solid #29394c;
+}
+
+h1 {
+    margin: 0;
+    color: #55d6a0;
+}
+
+main {
+    max-width: 1100px;
+    margin: auto;
+    padding: 20px;
+}
+
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+}
+
+.card {
+    background: #1b2939;
+    border-radius: 10px;
+    padding: 18px;
+}
+
+.value {
+    font-size: 25px;
+    margin-top: 10px;
+    color: #55d6a0;
+}
+
+.graph {
+    margin-top: 20px;
+    background: #1b2939;
+    padding: 12px;
+    border-radius: 10px;
+}
+
+#status {
+    color: #ffb84d;
+}
+
+button {
+    background: #23865e;
+    color: white;
+    border: none;
+    padding: 12px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    margin-top: 15px;
+}
+
+button:hover {
+    background: #2ba875;
+}
+
+footer {
+    color: #91a1b4;
+    text-align: center;
+    padding: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>ECG Monitor</h1>
+    <p>Adquisición en tiempo real mediante ESP32</p>
+</header>
+
+<main>
+
+    <div class="cards">
+
+        <div class="card">
+            <div>Estado MQTT</div>
+            <div class="value" id="status">Desconectado</div>
+        </div>
+
+        <div class="card">
+            <div>Frecuencia de muestreo</div>
+            <div class="value" id="frequency">0 Hz</div>
+        </div>
+
+        <div class="card">
+            <div>Paquetes recibidos</div>
+            <div class="value" id="packets">0</div>
+        </div>
+
+        <div class="card">
+            <div>Muestras recibidas</div>
+            <div class="value" id="total">0</div>
+        </div>
+
+    </div>
+
+    <div class="graph">
+
+        <h3>Señal ECG</h3>
+
+        <div id="ecgGraph" style="width:100%;height:420px;"></div>
+
+        <button onclick="clearGraph()">
+            Limpiar gráfica
+        </button>
+
+    </div>
+
+</main>
+
+<footer>
+    Sistema experimental de adquisición ECG - ESP32 + MQTT
+</footer>
+
+<script>
+
+// =====================================
+// CONFIGURACION MQTT
+// =====================================
+
+const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+
+const TOPIC = "ipn/ecg/esp32/data";
+
+const client = mqtt.connect(BROKER, {
+    clientId: "ECG_WEB_" + Math.random().toString(16).slice(2),
+    clean: true,
+    connectTimeout: 10000,
+    reconnectPeriod: 3000
+});
+
+// =====================================
+// VARIABLES
+// =====================================
+
+let xData = [];
+let yData = [];
+
+let packetCount = 0;
+let totalSamples = 0;
+
+let expectedPacket = null;
+let missingPackets = 0;
+
+const MAX_POINTS = 2500;
+
+// =====================================
+// GRAFICA
+// =====================================
+
+Plotly.newPlot("ecgGraph", [{
+    x: [],
+    y: [],
+    type: "scatter",
+    mode: "lines",
+    line: {
+        color: "#55d6a0",
+        width: 1.5
+    },
+    name: "ECG"
+}], {
+
+    paper_bgcolor: "#1b2939",
+    plot_bgcolor: "#101722",
+
+    font: {
+        color: "#e8eef7"
+    },
+
+    xaxis: {
+        title: "Tiempo (s)",
+        gridcolor: "#29394c"
+    },
+
+    yaxis: {
+        title: "ADC (cuentas)",
+        gridcolor: "#29394c"
+    },
+
+    margin: {
+        l: 60,
+        r: 20,
+        t: 20,
+        b: 50
+    }
+
+}, {
+    responsive: true
+});
+
+// =====================================
+// CONEXION MQTT
+// =====================================
+
+client.on("connect", () => {
+
+    document.getElementById("status").textContent =
+        "Conectado";
+
+    client.subscribe(TOPIC, (err) => {
+
+        if (err) {
+            console.error("Error al suscribirse:", err);
+        } else {
+            console.log("Suscrito a:", TOPIC);
+        }
+
+    });
+
+});
+
+client.on("offline", () => {
+
+    document.getElementById("status").textContent =
+        "Desconectado";
+
+});
+
+client.on("error", (err) => {
+
+    console.error("MQTT:", err);
+
+});
+
+// =====================================
+// RECEPCION DE PAQUETES
+// =====================================
+
+client.on("message", (topic, message) => {
+
+    try {
+
+        const data = JSON.parse(message.toString());
+
+        if (
+            data.device !== "ESP32_ECG" ||
+            !Array.isArray(data.samples) ||
+            !Number.isFinite(data.sampling_rate) ||
+            !Number.isFinite(data.packet) ||
+            data.samples.some(v => !Number.isFinite(v))
+        ) {
+            return;
+        }
+
+        if (expectedPacket !== null &&
+            data.packet > expectedPacket) {
+
+            missingPackets += data.packet - expectedPacket;
+
+        } else if (expectedPacket !== null &&
+                   data.packet < expectedPacket) {
+
+            return;
+        }
+
+        expectedPacket = data.packet + 1;
+
+        const Fs = data.sampling_rate;
+
+        // Reconstruccion temporal
+        const firstSample = totalSamples;
+
+        data.samples.forEach((value, i) => {
+
+            const time = (firstSample + i) / Fs;
+
+            xData.push(time);
+            yData.push(value);
+
+        });
+
+        totalSamples += data.samples.length;
+
+        packetCount++;
+
+        // Limitar puntos graficados
+        if (xData.length > MAX_POINTS) {
+
+            xData = xData.slice(-MAX_POINTS);
+            yData = yData.slice(-MAX_POINTS);
+
+        }
+
+        // Actualizar grafica
+        Plotly.react("ecgGraph", [{
+            x: xData,
+            y: yData,
+            type: "scatter",
+            mode: "lines",
+            line: {
+                color: "#55d6a0",
+                width: 1.5
+            },
+            name: "ECG"
+        }], {
+
+            paper_bgcolor: "#1b2939",
+            plot_bgcolor: "#101722",
+
+            font: {
+                color: "#e8eef7"
+            },
+
+            xaxis: {
+                title: "Tiempo (s)",
+                gridcolor: "#29394c"
+            },
+
+            yaxis: {
+                title: "ADC (cuentas)",
+                gridcolor: "#29394c"
+            },
+
+            margin: {
+                l: 60,
+                r: 20,
+                t: 20,
+                b: 50
+            }
+
+        }, {
+            responsive: true
+        });
+
+        // Actualizar indicadores
+        document.getElementById("frequency").textContent =
+            Fs + " Hz";
+
+        document.getElementById("packets").textContent =
+            packetCount + " (perdidos: " + missingPackets + ")";
+
+        document.getElementById("total").textContent =
+            totalSamples;
+
+    } catch (error) {
+
+        console.error("Error procesando paquete:", error);
+
+    }
+
+});
+
+// =====================================
+// LIMPIAR GRAFICA
+// =====================================
+
+function clearGraph() {
+
+    xData = [];
+    yData = [];
+
+    totalSamples = 0;
+
+    Plotly.react("ecgGraph", [{
+        x: [],
+        y: [],
+        type: "scatter",
+        mode: "lines",
+        line: {
+            color: "#55d6a0"
+        }
+    }], {
+        paper_bgcolor: "#1b2939",
+        plot_bgcolor: "#101722",
+        font: { color: "#e8eef7" },
+        xaxis: { title: "Tiempo (s)" },
+        yaxis: { title: "ADC (cuentas)" }
+    });
+
+}
+
+</script>
+
+</body>
+</html>
