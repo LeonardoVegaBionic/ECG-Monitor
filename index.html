@@ -171,6 +171,9 @@ let totalSamples = 0;
 let expectedPacket = null;
 let missingPackets = 0;
 
+let missingSamples = 0;
+let lastSampleIndex = null;
+    
 const MAX_POINTS = 2500;
 
 // =====================================
@@ -287,20 +290,39 @@ client.on("message", (topic, message) => {
         const Fs = data.sampling_rate;
 
         // Reconstruccion temporal
-        const firstSample = totalSamples;
-
+        const Fs = data.sampling_rate;
+        const firstSample = data.first_sample;
+        
+        // Detectar muestras perdidas
+        if (lastSampleIndex !== null) {
+        
+            if (firstSample <= lastSampleIndex) {
+                return;
+            }
+        
+            if (firstSample > lastSampleIndex + 1) {
+        
+                missingSamples +=
+                    firstSample - (lastSampleIndex + 1);
+            }
+        }
+        
+        // Reconstruir tiempo usando el indice real
         data.samples.forEach((value, i) => {
-
-            const time = (firstSample + i) / Fs;
-
+        
+            const sampleIndex = firstSample + i;
+        
+            const time = sampleIndex / Fs;
+        
             xData.push(time);
             yData.push(value);
-
+        
         });
-
+        
+        lastSampleIndex =
+            firstSample + data.samples.length - 1;
+        
         totalSamples += data.samples.length;
-
-        packetCount++;
 
         // Limitar puntos graficados
         if (xData.length > MAX_POINTS) {
