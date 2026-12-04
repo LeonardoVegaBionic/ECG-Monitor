@@ -1,16 +1,21 @@
 
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
 <title>ECG Monitor | ESP32</title>
 
+<!-- MQTT.js -->
 <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+<!-- Plotly -->
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 
 <style>
+
 * {
     box-sizing: border-box;
 }
@@ -23,329 +28,429 @@ body {
 }
 
 header {
-    padding: 22px;
     background: #182433;
+    padding: 22px;
     border-bottom: 1px solid #29394c;
 }
 
-h1 {
+header h1 {
     margin: 0;
     color: #55d6a0;
 }
 
+header p {
+    color: #aab8c9;
+}
+
 main {
-    max-width: 1100px;
+    max-width: 1150px;
     margin: auto;
     padding: 20px;
 }
 
 .cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 12px;
+    grid-template-columns:
+        repeat(auto-fit, minmax(170px, 1fr));
+    gap: 14px;
 }
 
 .card {
     background: #1b2939;
-    border-radius: 10px;
     padding: 18px;
+    border-radius: 10px;
+}
+
+.card-title {
+    color: #aab8c9;
+    font-size: 14px;
 }
 
 .value {
-    font-size: 25px;
-    margin-top: 10px;
+    font-size: 24px;
+    margin-top: 12px;
     color: #55d6a0;
+    overflow-wrap: anywhere;
 }
 
 .graph {
-    margin-top: 20px;
+    margin-top: 22px;
     background: #1b2939;
-    padding: 12px;
-    border-radius: 10px;
+    border-radius: 12px;
+    padding: 16px;
 }
 
-#status {
-    color: #ffb84d;
+.graph h2 {
+    margin-top: 5px;
+}
+
+#ecgGraph {
+    width: 100%;
+    height: 440px;
 }
 
 button {
     background: #23865e;
     color: white;
     border: none;
-    padding: 12px 18px;
+    padding: 11px 18px;
     border-radius: 6px;
     cursor: pointer;
-    margin-top: 15px;
+    margin: 5px 5px 5px 0;
 }
 
 button:hover {
     background: #2ba875;
 }
 
-footer {
-    color: #91a1b4;
-    text-align: center;
-    padding: 20px;
+button.secondary {
+    background: #34465b;
 }
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.status-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 7px;
+    background: #e9a23b;
+}
+
+.status-connected {
+    background: #55d6a0;
+}
+
+.status-error {
+    background: #ff6464;
+}
+
+.status-waiting {
+    background: #e9a23b;
+}
+
+#diagnostics {
+    margin-top: 18px;
+    background: #182433;
+    border-radius: 10px;
+    padding: 15px;
+    color: #aab8c9;
+    font-size: 13px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+footer {
+    text-align: center;
+    padding: 25px;
+    color: #8293a8;
+    font-size: 12px;
+}
+
+@media(max-width:600px) {
+
+    #ecgGraph {
+        height: 340px;
+    }
+
+    .value {
+        font-size: 20px;
+    }
+
+}
+
 </style>
 </head>
 
 <body>
 
 <header>
+
     <h1>ECG Monitor</h1>
-    <p>Adquisición en tiempo real mediante ESP32</p>
+
+    <p>
+        Sistema de adquisición remota mediante ESP32
+    </p>
+
 </header>
 
 <main>
 
-    <div class="cards">
+    <!-- INDICADORES -->
+
+    <section class="cards">
 
         <div class="card">
-            <div>Estado MQTT</div>
-            <div class="value" id="status">Desconectado</div>
+
+            <div class="card-title">
+                Estado MQTT
+            </div>
+
+            <div class="value">
+                <span id="statusDot"
+                      class="status-dot status-waiting"></span>
+
+                <span id="status">
+                    Iniciando...
+                </span>
+            </div>
+
         </div>
 
         <div class="card">
-            <div>Frecuencia de muestreo</div>
-            <div class="value" id="frequency">0 Hz</div>
+
+            <div class="card-title">
+                Frecuencia de muestreo
+            </div>
+
+            <div class="value" id="frequency">
+                -- Hz
+            </div>
+
         </div>
 
         <div class="card">
-            <div>Paquetes recibidos</div>
-            <div class="value" id="packets">0</div>
+
+            <div class="card-title">
+                Paquetes recibidos
+            </div>
+
+            <div class="value" id="packets">
+                0
+            </div>
+
         </div>
 
         <div class="card">
-            <div>Muestras recibidas</div>
-            <div class="value" id="total">0</div>
+
+            <div class="card-title">
+                Muestras recibidas
+            </div>
+
+            <div class="value" id="total">
+                0
+            </div>
+
         </div>
 
-    </div>
+        <div class="card">
 
-    <div class="graph">
+            <div class="card-title">
+                Muestras perdidas
+            </div>
 
-        <h3>Señal ECG</h3>
+            <div class="value" id="lost">
+                0
+            </div>
 
-        <div id="ecgGraph" style="width:100%;height:420px;"></div>
+        </div>
+
+        <div class="card">
+
+            <div class="card-title">
+                Último paquete
+            </div>
+
+            <div class="value" id="lastPacket">
+                --
+            </div>
+
+        </div>
+
+    </section>
+
+    <!-- GRAFICA -->
+
+    <section class="graph">
+
+        <h2>Señal ECG en tiempo real</h2>
+
+        <div id="ecgGraph"></div>
 
         <button onclick="clearGraph()">
             Limpiar gráfica
         </button>
 
-    </div>
+        <button class="secondary"
+                onclick="resetCounters()">
+            Reiniciar contadores
+        </button>
+
+    </section>
+
+    <!-- DIAGNOSTICO -->
+
+    <section id="diagnostics">
+
+        <strong>Diagnóstico del sistema</strong>
+
+        <div id="connectionInfo">
+            Esperando conexión...
+        </div>
+
+        <div id="messageInfo">
+            Esperando datos...
+        </div>
+
+        <div id="errorInfo">
+        </div>
+
+    </section>
 
 </main>
 
 <footer>
-    Sistema experimental de adquisición ECG - ESP32 + MQTT
+
+    ESP32 + HiveMQ + MQTT.js + Plotly
+
+    <br><br>
+
+    Prototipo experimental de adquisición ECG
+
 </footer>
 
 <script>
 
-// =====================================
-// CONFIGURACION MQTT
-// =====================================
+// ==================================================
+// 1. CONFIGURACION
+// ==================================================
 
-const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+const BROKER =
+    "wss://broker.hivemq.com:8884/mqtt";
 
-const TOPIC = "ipn/ecg/esp32/data";
+const TOPIC =
+    "ipn/ecg/esp32/data";
 
-const client = mqtt.connect(BROKER, {
-    clientId: "ECG_WEB_" + Math.random().toString(16).slice(2),
-    clean: true,
-    connectTimeout: 10000,
-    reconnectPeriod: 3000
-});
-
-// =====================================
-// VARIABLES
-// =====================================
-
-let xData = [];
-let yData = [];
-
-let packetCount = 0;
-let totalSamples = 0;
-
-let expectedPacket = null;
-let missingPackets = 0;
-
-let missingSamples = 0;
-let lastSampleIndex = null;
-    
 const MAX_POINTS = 2500;
 
-// =====================================
-// GRAFICA
-// =====================================
+const WINDOW_SECONDS = 10;
 
-Plotly.newPlot("ecgGraph", [{
-    x: [],
-    y: [],
-    type: "scatter",
-    mode: "lines",
-    line: {
-        color: "#55d6a0",
-        width: 1.5
-    },
-    name: "ECG"
-}], {
+// ==================================================
+// 2. VARIABLES
+// ==================================================
 
-    paper_bgcolor: "#1b2939",
-    plot_bgcolor: "#101722",
+let client = null;
 
-    font: {
-        color: "#e8eef7"
-    },
+let connected = false;
 
-    xaxis: {
-        title: "Tiempo (s)",
-        gridcolor: "#29394c"
-    },
+let packetCount = 0;
 
-    yaxis: {
-        title: "ADC (cuentas)",
-        gridcolor: "#29394c"
-    },
+let totalSamples = 0;
 
-    margin: {
-        l: 60,
-        r: 20,
-        t: 20,
-        b: 50
+let missingSamples = 0;
+
+let lastPacketNumber = null;
+
+let lastSampleIndex = null;
+
+let samplingRate = 250;
+
+let lastReceivedTime = null;
+
+let xData = [];
+
+let yData = [];
+
+let graphReady = false;
+
+// ==================================================
+// 3. ELEMENTOS HTML
+// ==================================================
+
+const statusElement =
+    document.getElementById("status");
+
+const statusDot =
+    document.getElementById("statusDot");
+
+const frequencyElement =
+    document.getElementById("frequency");
+
+const packetsElement =
+    document.getElementById("packets");
+
+const totalElement =
+    document.getElementById("total");
+
+const lostElement =
+    document.getElementById("lost");
+
+const lastPacketElement =
+    document.getElementById("lastPacket");
+
+const connectionInfo =
+    document.getElementById("connectionInfo");
+
+const messageInfo =
+    document.getElementById("messageInfo");
+
+const errorInfo =
+    document.getElementById("errorInfo");
+
+// ==================================================
+// 4. ESTADO DE CONEXION
+// ==================================================
+
+function setStatus(text, type) {
+
+    statusElement.textContent = text;
+
+    statusDot.className = "status-dot";
+
+    if (type === "connected") {
+
+        statusDot.classList.add(
+            "status-connected"
+        );
+
+    } else if (type === "error") {
+
+        statusDot.classList.add(
+            "status-error"
+        );
+
+    } else {
+
+        statusDot.classList.add(
+            "status-waiting"
+        );
+
     }
+}
 
-}, {
-    responsive: true
-});
+// ==================================================
+// 5. INICIALIZAR GRAFICA
+// ==================================================
 
-// =====================================
-// CONEXION MQTT
-// =====================================
+async function initializeGraph() {
 
-client.on("connect", () => {
+    await Plotly.newPlot(
+        "ecgGraph",
 
-    document.getElementById("status").textContent =
-        "Conectado";
+        [{
+            x: [],
+            y: [],
 
-    client.subscribe(TOPIC, (err) => {
-
-        if (err) {
-            console.error("Error al suscribirse:", err);
-        } else {
-            console.log("Suscrito a:", TOPIC);
-        }
-
-    });
-
-});
-
-client.on("offline", () => {
-
-    document.getElementById("status").textContent =
-        "Desconectado";
-
-});
-
-client.on("error", (err) => {
-
-    console.error("MQTT:", err);
-
-});
-
-// =====================================
-// RECEPCION DE PAQUETES
-// =====================================
-
-client.on("message", (topic, message) => {
-
-    try {
-
-        const data = JSON.parse(message.toString());
-
-        if (
-            data.device !== "ESP32_ECG" ||
-            !Array.isArray(data.samples) ||
-            !Number.isFinite(data.sampling_rate) ||
-            !Number.isFinite(data.packet) ||
-            data.samples.some(v => !Number.isFinite(v))
-        ) {
-            return;
-        }
-
-        if (expectedPacket !== null &&
-            data.packet > expectedPacket) {
-
-            missingPackets += data.packet - expectedPacket;
-
-        } else if (expectedPacket !== null &&
-                   data.packet < expectedPacket) {
-
-            return;
-        }
-
-        expectedPacket = data.packet + 1;
-
-        const Fs = data.sampling_rate;
-
-        // Reconstruccion temporal
-        const Fs = data.sampling_rate;
-        const firstSample = data.first_sample;
-        
-        // Detectar muestras perdidas
-        if (lastSampleIndex !== null) {
-        
-            if (firstSample <= lastSampleIndex) {
-                return;
-            }
-        
-            if (firstSample > lastSampleIndex + 1) {
-        
-                missingSamples +=
-                    firstSample - (lastSampleIndex + 1);
-            }
-        }
-        
-        // Reconstruir tiempo usando el indice real
-        data.samples.forEach((value, i) => {
-        
-            const sampleIndex = firstSample + i;
-        
-            const time = sampleIndex / Fs;
-        
-            xData.push(time);
-            yData.push(value);
-        
-        });
-        
-        lastSampleIndex =
-            firstSample + data.samples.length - 1;
-        
-        totalSamples += data.samples.length;
-
-        // Limitar puntos graficados
-        if (xData.length > MAX_POINTS) {
-
-            xData = xData.slice(-MAX_POINTS);
-            yData = yData.slice(-MAX_POINTS);
-
-        }
-
-        // Actualizar grafica
-        Plotly.react("ecgGraph", [{
-            x: xData,
-            y: yData,
             type: "scatter",
             mode: "lines",
+
             line: {
                 color: "#55d6a0",
                 width: 1.5
             },
+
             name: "ECG"
-        }], {
+
+        }],
+
+        {
 
             paper_bgcolor: "#1b2939",
+
             plot_bgcolor: "#101722",
 
             font: {
@@ -354,71 +459,535 @@ client.on("message", (topic, message) => {
 
             xaxis: {
                 title: "Tiempo (s)",
-                gridcolor: "#29394c"
+                gridcolor: "#29394c",
+                zerolinecolor: "#45576b"
             },
 
             yaxis: {
                 title: "ADC (cuentas)",
-                gridcolor: "#29394c"
+                gridcolor: "#29394c",
+                zerolinecolor: "#45576b"
             },
 
             margin: {
-                l: 60,
+                l: 65,
                 r: 20,
                 t: 20,
-                b: 50
+                b: 55
             }
 
-        }, {
-            responsive: true
-        });
+        },
 
-        // Actualizar indicadores
-        document.getElementById("frequency").textContent =
-            Fs + " Hz";
+        {
+            responsive: true,
+            displaylogo: false
+        }
+    );
 
-        document.getElementById("packets").textContent =
-            packetCount + " (perdidos: " + missingPackets + ")";
+    graphReady = true;
 
-        document.getElementById("total").textContent =
-            totalSamples;
+    console.log("Grafica inicializada");
+
+}
+
+// ==================================================
+// 6. ACTUALIZAR GRAFICA
+// ==================================================
+
+function updateGraph() {
+
+    if (!graphReady || xData.length === 0) {
+        return;
+    }
+
+    const lastTime =
+        xData[xData.length - 1];
+
+    const minTime =
+        Math.max(0, lastTime - WINDOW_SECONDS);
+
+    // Ventana movil de 10 segundos
+    const start =
+        xData.findIndex(t => t >= minTime);
+
+    const first =
+        start < 0 ? 0 : start;
+
+    const visibleX =
+        xData.slice(first);
+
+    const visibleY =
+        yData.slice(first);
+
+    Plotly.react(
+
+        "ecgGraph",
+
+        [{
+            x: visibleX,
+            y: visibleY,
+
+            type: "scatter",
+            mode: "lines",
+
+            line: {
+                color: "#55d6a0",
+                width: 1.5
+            },
+
+            name: "ECG"
+
+        }],
+
+        {
+
+            paper_bgcolor: "#1b2939",
+
+            plot_bgcolor: "#101722",
+
+            font: {
+                color: "#e8eef7"
+            },
+
+            xaxis: {
+                title: "Tiempo (s)",
+                gridcolor: "#29394c",
+                range: [minTime, Math.max(lastTime, minTime + 0.1)]
+            },
+
+            yaxis: {
+                title: "ADC (cuentas)",
+                gridcolor: "#29394c",
+                autorange: true
+            },
+
+            margin: {
+                l: 65,
+                r: 20,
+                t: 20,
+                b: 55
+            }
+
+        },
+
+        {
+            responsive: true,
+            displaylogo: false
+        }
+    );
+
+}
+
+// ==================================================
+// 7. ACTUALIZAR INDICADORES
+// ==================================================
+
+function updateIndicators() {
+
+    frequencyElement.textContent =
+        samplingRate + " Hz";
+
+    packetsElement.textContent =
+        packetCount;
+
+    totalElement.textContent =
+        totalSamples;
+
+    lostElement.textContent =
+        missingSamples;
+
+    lastPacketElement.textContent =
+        lastPacketNumber === null
+        ? "--"
+        : lastPacketNumber;
+
+}
+
+// ==================================================
+// 8. PROCESAR PAQUETES MQTT
+// ==================================================
+
+function processPacket(topic, message) {
+
+    if (topic !== TOPIC) {
+        return;
+    }
+
+    let data;
+
+    try {
+
+        data = JSON.parse(
+            message.toString()
+        );
 
     } catch (error) {
 
-        console.error("Error procesando paquete:", error);
+        console.error(
+            "JSON inválido:",
+            error
+        );
+
+        errorInfo.textContent =
+            "Error: mensaje JSON inválido";
+
+        return;
+    }
+
+    // Validar estructura
+    if (
+        data.device !== "ESP32_ECG" ||
+        !Array.isArray(data.samples) ||
+        !Number.isInteger(data.first_sample) ||
+        !Number.isInteger(data.packet) ||
+        !Number.isFinite(data.sampling_rate) ||
+        data.sampling_rate <= 0 ||
+        data.samples.length === 0 ||
+        data.samples.some(v =>
+            !Number.isFinite(v)
+        )
+    ) {
+
+        console.warn(
+            "Paquete con estructura incorrecta:",
+            data
+        );
+
+        errorInfo.textContent =
+            "Paquete recibido, pero su estructura no es válida.";
+
+        return;
+    }
+
+    // Validar duplicados y orden
+    if (
+        lastPacketNumber !== null &&
+        data.packet <= lastPacketNumber
+    ) {
+
+        console.warn(
+            "Paquete duplicado o desordenado:",
+            data.packet
+        );
+
+        return;
+    }
+
+    const firstSample =
+        data.first_sample;
+
+    const Fs =
+        data.sampling_rate;
+
+    // Detectar muestras perdidas
+    if (lastSampleIndex !== null) {
+
+        if (firstSample <= lastSampleIndex) {
+
+            console.warn(
+                "Muestras repetidas o desordenadas"
+            );
+
+            return;
+        }
+
+        if (firstSample > lastSampleIndex + 1) {
+
+            const lost =
+                firstSample - lastSampleIndex - 1;
+
+            missingSamples += lost;
+
+            console.warn(
+                "Muestras perdidas:",
+                lost
+            );
+        }
 
     }
 
-});
+    // Actualizar referencia temporal
+    samplingRate = Fs;
 
-// =====================================
-// LIMPIAR GRAFICA
-// =====================================
+    data.samples.forEach((value, i) => {
+
+        const sampleIndex =
+            firstSample + i;
+
+        const time =
+            sampleIndex / Fs;
+
+        xData.push(time);
+
+        yData.push(value);
+
+    });
+
+    // Actualizar indice de muestra
+    lastSampleIndex =
+        firstSample + data.samples.length - 1;
+
+    lastPacketNumber =
+        data.packet;
+
+    packetCount++;
+
+    totalSamples += data.samples.length;
+
+    lastReceivedTime =
+        new Date();
+
+    // Limitar almacenamiento
+    if (xData.length > MAX_POINTS) {
+
+        const excess =
+            xData.length - MAX_POINTS;
+
+        xData.splice(0, excess);
+
+        yData.splice(0, excess);
+
+    }
+
+    messageInfo.textContent =
+        "Último mensaje recibido: " +
+        lastReceivedTime.toLocaleTimeString() +
+        " | Muestras del paquete: " +
+        data.samples.length;
+
+    errorInfo.textContent = "";
+
+    updateIndicators();
+
+    updateGraph();
+
+}
+
+// ==================================================
+// 9. CONECTAR CON HIVEMQ
+// ==================================================
+
+function connectMQTT() {
+
+    if (typeof mqtt === "undefined") {
+
+        setStatus(
+            "Error de biblioteca",
+            "error"
+        );
+
+        errorInfo.textContent =
+            "No se pudo cargar MQTT.js. Comprueba tu conexión a Internet.";
+
+        return;
+    }
+
+    setStatus(
+        "Conectando...",
+        "waiting"
+    );
+
+    connectionInfo.textContent =
+        "Broker: " + BROKER;
+
+    console.log(
+        "Intentando conectar a:",
+        BROKER
+    );
+
+    const clientId =
+        "ECG_WEB_" +
+        Math.random().toString(16).slice(2) +
+        Date.now().toString(16);
+
+    client = mqtt.connect(
+
+        BROKER,
+
+        {
+
+            clientId: clientId,
+
+            clean: true,
+
+            connectTimeout: 15000,
+
+            reconnectPeriod: 3000,
+
+            keepalive: 30,
+
+            protocolVersion: 4
+
+        }
+
+    );
+
+    // Conexion exitosa
+    client.on("connect", () => {
+
+        connected = true;
+
+        setStatus(
+            "Conectado",
+            "connected"
+        );
+
+        connectionInfo.textContent =
+            "Conectado al broker HiveMQ. Suscribiendo al tópico...";
+
+        console.log(
+            "Conexión MQTT establecida"
+        );
+
+        client.subscribe(
+            TOPIC,
+            { qos: 0 },
+            (error) => {
+
+                if (error) {
+
+                    console.error(
+                        "Error de suscripción:",
+                        error
+                    );
+
+                    errorInfo.textContent =
+                        "Error al suscribirse al tópico.";
+
+                } else {
+
+                    console.log(
+                        "Suscrito correctamente:",
+                        TOPIC
+                    );
+
+                    connectionInfo.textContent =
+                        "Conectado y suscrito a: " + TOPIC;
+
+                    errorInfo.textContent = "";
+
+                }
+
+            }
+        );
+
+    });
+
+    // Recepcion de mensajes
+    client.on("message", processPacket);
+
+    // Intento de reconexion
+    client.on("reconnect", () => {
+
+        connected = false;
+
+        setStatus(
+            "Reconectando...",
+            "waiting"
+        );
+
+        connectionInfo.textContent =
+            "Intentando recuperar la conexión MQTT...";
+
+    });
+
+    // Desconexion
+    client.on("offline", () => {
+
+        connected = false;
+
+        setStatus(
+            "Sin conexión",
+            "error"
+        );
+
+        connectionInfo.textContent =
+            "Cliente MQTT desconectado.";
+
+    });
+
+    // Error
+    client.on("error", (error) => {
+
+        console.error(
+            "Error MQTT:",
+            error
+        );
+
+        errorInfo.textContent =
+            "Error MQTT: " + error.message;
+
+    });
+
+    // Cierre de socket
+    client.on("close", () => {
+
+        connected = false;
+
+        console.warn(
+            "Conexión MQTT cerrada"
+        );
+
+    });
+
+}
+
+// ==================================================
+// 10. LIMPIAR GRAFICA
+// ==================================================
 
 function clearGraph() {
 
     xData = [];
+
     yData = [];
+
+    updateGraph();
+
+}
+
+// ==================================================
+// 11. REINICIAR CONTADORES
+// ==================================================
+
+function resetCounters() {
+
+    packetCount = 0;
 
     totalSamples = 0;
 
-    Plotly.react("ecgGraph", [{
-        x: [],
-        y: [],
-        type: "scatter",
-        mode: "lines",
-        line: {
-            color: "#55d6a0"
-        }
-    }], {
-        paper_bgcolor: "#1b2939",
-        plot_bgcolor: "#101722",
-        font: { color: "#e8eef7" },
-        xaxis: { title: "Tiempo (s)" },
-        yaxis: { title: "ADC (cuentas)" }
-    });
+    missingSamples = 0;
+
+    lastPacketNumber = null;
+
+    lastSampleIndex = null;
+
+    xData = [];
+
+    yData = [];
+
+    updateIndicators();
+
+    updateGraph();
+
+    messageInfo.textContent =
+        "Contadores reiniciados.";
 
 }
+
+// ==================================================
+// 12. INICIAR SISTEMA
+// ==================================================
+
+async function startSystem() {
+
+    await initializeGraph();
+
+    connectMQTT();
+
+}
+
+startSystem();
 
 </script>
 
